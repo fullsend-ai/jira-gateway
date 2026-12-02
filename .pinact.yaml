@@ -5,3 +5,13 @@ version: 3
 files:
   - pattern: ".github/workflows/*.yml"
   - pattern: ".github/workflows/*.yaml"
+
+rules:
+  # The fullsend-managed workflows (written by the fleet sync, not edited here)
+  # call fullsend's reusable workflows at @main, which is the fleet setting.
+  # Only fullsend-ai/fullsend is exempt; every other action, including other
+  # fullsend-ai repositories, must still be pinned to a full commit SHA.
+  - ignore: true
+    conditions:
+      - expr: |
+          ActionRepoOwner == "fullsend-ai" && ActionRepoName == "fullsend"
