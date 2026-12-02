@@ -68,7 +68,7 @@ hook and the PR title check enforce this with `.gitlint`.
 - Add or update tests for every change in behaviour. Never weaken or delete a test to make
   it pass.
 - CI must be green: lint, tests, fuzz smoke, govulncheck and the image build.
-- A maintainer listed in `CODEOWNERS` reviews and merges.
+- A Writer or a maintainer, as listed in `CODEOWNERS`, reviews and merges.
 
 ## Security-sensitive changes
 
