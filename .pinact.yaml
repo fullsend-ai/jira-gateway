@@ -9,9 +9,10 @@ files:
 rules:
   # The fullsend-managed workflows (written by the fleet sync, not edited here)
   # call fullsend's reusable workflows at @main, which is the fleet setting.
-  # Only fullsend-ai/fullsend is exempt; every other action, including other
-  # fullsend-ai repositories, must still be pinned to a full commit SHA.
+  # Only those reusable workflows at @main are exempt. Every other reference,
+  # including any other action or ref in fullsend-ai/fullsend, must still be
+  # pinned to a full commit SHA. hack/pinact-rule-test.sh checks this.
   - ignore: true
     conditions:
       - expr: |
-          ActionRepoOwner == "fullsend-ai" && ActionRepoName == "fullsend"
+          ActionName startsWith "fullsend-ai/fullsend/.github/workflows/reusable-" && ActionVersion == "main"
