@@ -5,3 +5,14 @@ version: 3
 files:
   - pattern: ".github/workflows/*.yml"
   - pattern: ".github/workflows/*.yaml"
+
+rules:
+  # The fullsend-managed workflows (written by the fleet sync, not edited here)
+  # call fullsend's reusable workflows at @main, which is the fleet setting.
+  # Only those reusable workflows at @main are exempt. Every other reference,
+  # including any other action or ref in fullsend-ai/fullsend, must still be
+  # pinned to a full commit SHA. hack/pinact-rule-test.sh checks this.
+  - ignore: true
+    conditions:
+      - expr: |
+          ActionName startsWith "fullsend-ai/fullsend/.github/workflows/reusable-" && ActionVersion == "main"

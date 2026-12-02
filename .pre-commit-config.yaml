@@ -70,6 +70,18 @@ repos:
         files: ^(\.github/workflows/|\.pinact\.yaml$)
         pass_filenames: false
 
+      # Checks that the ignore rule in .pinact.yaml exempts only the fullsend
+      # reusable workflows at @main. Skipped locally when pinact is missing.
+      - id: pinact-rule-test
+        name: pinact ignore rule stays narrow
+        entry: >-
+          bash -c 'if command -v pinact >/dev/null; then exec hack/pinact-rule-test.sh;
+          elif [ -n "${CI:-}" ]; then echo "pinact is required in CI" >&2; exit 1;
+          else echo "pinact not installed, skipped"; fi'
+        language: system
+        files: ^(\.pinact\.yaml|hack/pinact-rule-test\.sh)$
+        pass_filenames: false
+
       - id: go-mod-tidy
         name: go mod tidy check
         entry: go mod tidy -diff
