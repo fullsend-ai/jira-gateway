@@ -3,10 +3,10 @@
 // A static table comes from the config file. A dynamic one is harvested
 // from a Jira site's project entity properties, walking the project
 // search: every project that carries the configured property grants
-// its carrying project (never another one) to the repository the
-// property names, at the level it names. The read OAuth client performs
-// the walk, so the projects it can browse are exactly the projects
-// whose properties can be harvested.
+// its carrying project (never another one) to each repository the
+// property names, at the level its entry names. The read OAuth client
+// performs the walk, so the projects it can browse are exactly the
+// projects whose properties can be harvested.
 package grants
 
 import (

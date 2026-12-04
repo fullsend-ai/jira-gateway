@@ -68,7 +68,7 @@ func NewFetcher(up Doer, cloudID, propertyKey string, log *audit.Logger) *Fetche
 type Stats struct {
 	Projects int // projects the search listed
 	Grants   int // grants in the resulting table
-	Skipped  int // properties skipped as malformed
+	Skipped  int // grant entries skipped as malformed (a property that is not a map, or too large, counts as one)
 }
 
 // projectRow is one element of a search page's values: only the key and
@@ -88,14 +88,16 @@ type searchPage struct {
 }
 
 // Fetch walks every project the read client can browse, reads the grant
-// property from each, and returns the grant table they define. Grants
-// are keyed on the repository identity (name, repository_id,
-// repository_owner_id): properties naming one identity merge, and
-// properties naming different identities coexist, so no project's
-// property can displace another project's grant. A project whose
-// property is malformed is skipped and counted in Stats.Skipped — one
-// project's misconfiguration denies only that project, not the whole
-// table. A project without the property grants nothing and is not a
+// property from each, and returns the grant table they define. A
+// property value is a map from repository name to that repository's
+// ids and level; each entry grants the carrying project to one
+// repository identity (name, repository_id, repository_owner_id).
+// Entries naming one identity merge across properties, and entries
+// naming different identities coexist, so no project's property can
+// displace another project's grant. A malformed entry is skipped and
+// counted in Stats.Skipped — one entry's misconfiguration denies only
+// that entry — and a property that is not a strict JSON map skips its
+// project. A project without the property grants nothing and is not a
 // skip.
 func (f *Fetcher) Fetch(ctx context.Context) (*Store, Stats, error) {
 	var stats Stats
@@ -144,7 +146,10 @@ func (f *Fetcher) Fetch(ctx context.Context) (*Store, Stats, error) {
 }
 
 // fold merges one search row into the table. The carrying project is
-// the row's own key: a property can never grant another project.
+// the row's own key: a property can never grant another project. The
+// property value is a map from repository name to that repository's
+// ids and level; each entry is folded on its own, so a malformed entry
+// skips only itself, and an empty map grants nothing.
 func (f *Fetcher) fold(byID map[config.Identity]*config.Grant, row projectRow, stats *Stats) {
 	skip := func(detail string) {
 		stats.Skipped++
@@ -166,29 +171,37 @@ func (f *Fetcher) fold(byID map[config.Identity]*config.Grant, row projectRow, s
 		return
 	}
 	obj, err := strictjson.ParseObject(raw)
-	if err != nil || len(obj) != 4 {
-		skip("project " + row.Key + ": the property is not a grant value")
-		return
-	}
-	repo, _ := obj["repository"].(string)
-	repoID, _ := obj["repository_id"].(string)
-	ownerID, _ := obj["repository_owner_id"].(string)
-	level, _ := obj["level"].(string)
-	g, err := config.NewGrant(repo, repoID, ownerID, f.cloudID, row.Key, level)
 	if err != nil {
-		// Fixed words only: the error quotes the property value.
-		skip("project " + row.Key + ": the property's repository, ids or level are invalid")
+		skip("project " + row.Key + ": the property is not a grant map")
 		return
 	}
-	// The table is keyed on the whole identity: a property naming a
-	// repository with other ids is another repository's grant, and can
-	// neither displace nor join this one.
-	id := g.Identity()
-	if prev := byID[id]; prev != nil {
-		if err := prev.AddProject(row.Key, level); err != nil {
-			skip("project " + row.Key + ": the project is listed twice at different levels")
+	for name, v := range obj {
+		// An entry holds exactly level, repository_id and
+		// repository_owner_id: any other key set is refused.
+		m, ok := v.(map[string]any)
+		if !ok || len(m) != 3 {
+			skip("project " + row.Key + ": a grant entry is not a level, repository_id and repository_owner_id object")
+			continue
 		}
-		return
+		repoID, _ := m["repository_id"].(string)
+		ownerID, _ := m["repository_owner_id"].(string)
+		level, _ := m["level"].(string)
+		g, err := config.NewGrant(name, repoID, ownerID, f.cloudID, row.Key, level)
+		if err != nil {
+			// Fixed words only: the error quotes the property value.
+			skip("project " + row.Key + ": a grant entry's repository, ids or level are invalid")
+			continue
+		}
+		// The table is keyed on the whole identity: an entry naming a
+		// repository with other ids is another repository's grant, and
+		// can neither displace nor join this one.
+		id := g.Identity()
+		if prev := byID[id]; prev != nil {
+			if err := prev.AddProject(row.Key, level); err != nil {
+				skip("project " + row.Key + ": the project is listed twice at different levels")
+			}
+			continue
+		}
+		byID[id] = g
 	}
-	byID[id] = g
 }

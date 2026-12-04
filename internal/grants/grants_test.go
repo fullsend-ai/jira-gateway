@@ -99,8 +99,22 @@ func (f *fakeJira) searchCalls() int {
 	return len(f.calls)
 }
 
-func prop(repo, id, owner, level string) string {
-	return fmt.Sprintf(`{"repository":%q,"repository_id":%q,"repository_owner_id":%q,"level":%q}`, repo, id, owner, level)
+// entry is one grant entry in a property value: the repository name
+// (the map key) and its ids and level (the map value).
+type entry struct{ repo, id, owner, level string }
+
+// prop builds a property value holding the entries, in the order given.
+func prop(es ...entry) string {
+	var b strings.Builder
+	b.WriteByte('{')
+	for i, e := range es {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		fmt.Fprintf(&b, `%q:{"level":%q,"repository_id":%q,"repository_owner_id":%q}`, e.repo, e.level, e.id, e.owner)
+	}
+	b.WriteByte('}')
+	return b.String()
 }
 
 // leadingZeroID is a repository id that fails only the leading-zero rule.
@@ -113,10 +127,10 @@ func newFetcher[D Doer](f D) (*Fetcher, *bytes.Buffer) {
 
 func TestFetchPaginationAndTable(t *testing.T) {
 	f := &fakeJira{projects: []fakeProject{
-		{"ABC", prop("o/one", "1", "9", "read")},
+		{"ABC", prop(entry{"o/one", "1", "9", "read"})},
 		{"DEF", ""},
-		{"GHI", prop("o/one", "1", "9", "write")},
-		{"JKL", prop("o/two", "2", "9", "read")},
+		{"GHI", prop(entry{"o/one", "1", "9", "write"})},
+		{"JKL", prop(entry{"o/two", "2", "9", "read"})},
 	}}
 	fetch, _ := newFetcher(f)
 	store, stats, err := fetch.Fetch(context.Background())
@@ -149,9 +163,9 @@ func TestFetchWalksPages(t *testing.T) {
 	// The search returns at most 100 projects per page; simulate a walk
 	// by answering pages of 2 through a wrapping fake.
 	w := &wrapJira{page: 2, inner: fakeJira{projects: []fakeProject{
-		{"ABC", prop("o/one", "1", "9", "read")},
-		{"DEF", prop("o/one", "1", "9", "write")},
-		{"GHI", prop("o/two", "2", "9", "read")},
+		{"ABC", prop(entry{"o/one", "1", "9", "read"})},
+		{"DEF", prop(entry{"o/one", "1", "9", "write"})},
+		{"GHI", prop(entry{"o/two", "2", "9", "read"})},
 	}}}
 	fetch, _ := newFetcher(w)
 	store, _, err := fetch.Fetch(context.Background())
@@ -184,43 +198,57 @@ func (w *wrapJira) Do(ctx context.Context, write bool, method, path, rawQuery st
 
 func TestFetchSkips(t *testing.T) {
 	f := &fakeJira{projects: []fakeProject{
-		{"ABC", prop("o/one", "1", "9", "read")},
-		{"bad-key", prop("o/one", "1", "9", "read")}, // not a project key
-		{"BCD", `"just a string"`},                   // not a JSON value
-		{"CDE", `{"repository":"o/x"}`},              // wrong key set
-		{"DEF", `{"repository":"o r","repository_id":"2","repository_owner_id":"9","level":"read"}`},                   // repository shape
-		{"EFG", prop("o/one", "3", "9", "read")},                                                                       // other ids: another repository, not a skip
-		{"FGH", `{"repository":"o/dup","repository_id":"1","repository_owner_id":"9","level":"read","level":"write"}`}, // duplicate key
-		{"GHI", prop("o/two", "2", "9", "admin")},                                                                      // bad level
-		{"HIJ", `{"repository":"o/three","repository_id":5,"repository_owner_id":"9","level":"read"}`},                 // numeric id
-		{"IJK", prop("o/four", leadingZeroID, "9", "read")},                                                            // leading-zero id
+		{"ABC", prop(entry{"o/one", "1", "9", "read"})},                                                     // good
+		{"bad-key", prop(entry{"o/one", "1", "9", "read"})},                                                 // not a project key
+		{"BCD", `"just a string"`},                                                                          // the property is not a map
+		{"CDE", `{"repository":"o/x"}`},                                                                     // entry value not an object
+		{"DEF", `{"o r":{"level":"read","repository_id":"2","repository_owner_id":"9"}}`},                   // entry key not owner/name
+		{"EFG", prop(entry{"o/one", "3", "9", "read"})},                                                     // other ids: another repository, not a skip
+		{"FGH", `{"o/dup":{"level":"read","repository_id":"1","repository_owner_id":"9","level":"write"}}`}, // duplicate key in an entry
+		{"GHI", prop(entry{"o/two", "2", "9", "admin"})},                                                    // bad level
+		{"HIJ", `{"o/three":{"level":"read","repository_id":5,"repository_owner_id":"9"}}`},                 // numeric id
+		{"IJK", prop(entry{"o/four", leadingZeroID, "9", "read"})},                                          // leading-zero id
+		{"KLM", `{"o/five":{"level":"read","repository_id":"2","repository_owner_id":"9","extra":1}}`},      // unknown entry key
+		{"LMN", `{"o/dup":{"level":"read","repository_id":"1","repository_owner_id":"9"},"O/DUP":{"level":"write","repository_id":"1","repository_owner_id":"9"}}`}, // map keys differing only in case
 	}}
 	fetch, logBuf := newFetcher(f)
 	store, stats, err := fetch.Fetch(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stats.Skipped != 8 {
-		t.Fatalf("skipped = %d, want 8 (stats %+v)", stats.Skipped, stats)
+	if stats.Skipped != 10 {
+		t.Fatalf("skipped = %d, want 10 (stats %+v)", stats.Skipped, stats)
 	}
 	if g := store.Lookup("o/one", "1", "9"); g == nil || !g.HasProject("ABC") || g.HasProject("EFG") {
-		t.Fatalf("the good property was not served alone: %+v", g)
+		t.Fatalf("the good entry was not served alone: %+v", g)
 	}
 	if g := store.Lookup("o/one", "3", "9"); g == nil || !g.HasProject("EFG") || g.HasProject("ABC") {
 		t.Fatalf("o/one with other ids: %+v", g)
 	}
-	if store.Lookup("o/two", "2", "9") != nil || store.Lookup("o/three", "5", "9") != nil || store.Lookup("o/dup", "1", "9") != nil || store.Lookup("o/four", leadingZeroID, "9") != nil {
-		t.Fatalf("bad properties granted: %+v", store)
+	if store.Lookup("o r", "2", "9") != nil || store.Lookup("o/two", "2", "9") != nil || store.Lookup("o/three", "5", "9") != nil ||
+		store.Lookup("o/dup", "1", "9") != nil || store.Lookup("o/four", leadingZeroID, "9") != nil || store.Lookup("o/five", "2", "9") != nil {
+		t.Fatalf("bad entries granted: %+v", store)
 	}
 	// Each skip is logged with the project, and never a property value.
 	logs := logBuf.String()
-	if strings.Count(logs, "grants_skip") != 8 {
+	if strings.Count(logs, "grants_skip") != 10 {
 		t.Fatalf("skip logs = %d", strings.Count(logs, "grants_skip"))
 	}
-	if !strings.Contains(logs, "project GHI") || strings.Contains(logs, "o/dup") {
-		t.Fatalf("skip log detail: %s", logs)
+	for _, want := range []string{
+		"project BCD: the property is not a grant map",
+		"project FGH: the property is not a grant map",
+		"project CDE: a grant entry is not a level, repository_id and repository_owner_id object",
+		"project KLM: a grant entry is not a level, repository_id and repository_owner_id object",
+		"project DEF: a grant entry's repository, ids or level are invalid",
+		"project GHI: a grant entry's repository, ids or level are invalid",
+		"project IJK: a grant entry's repository, ids or level are invalid",
+		"project LMN: the property is not a grant map",
+	} {
+		if !strings.Contains(logs, want) {
+			t.Errorf("no skip line %q: %s", want, logs)
+		}
 	}
-	if !strings.Contains(logs, "project IJK: the property's repository, ids or level are invalid") || strings.Contains(logs, "o/four") {
+	if strings.Contains(logs, "o/dup") || strings.Contains(logs, "o/four") {
 		t.Fatalf("skip log detail: %s", logs)
 	}
 	// The invalid id is 20 digits, longer than any digit run in a log
@@ -235,11 +263,11 @@ func TestFetchSkips(t *testing.T) {
 // separate grant. No project's property displaces another project's.
 func TestFetchMergesPerIdentity(t *testing.T) {
 	f := &fakeJira{projects: []fakeProject{
-		{"ABC", prop("o/one", "1", "9", "read")},
-		{"DEF", prop("O/One", "1", "9", "write")}, // same identity (name case aside), another project: merged
-		{"JKL", prop("o/one", "2", "9", "write")}, // same name, other repository_id: its own grant
-		{"MNO", prop("o/two", "1", "9", "read")},  // same repository_id, other name: its own grant
-		{"PQR", prop("o/one", "1", "8", "read")},  // other owner id: its own grant
+		{"ABC", prop(entry{"o/one", "1", "9", "read"})},
+		{"DEF", prop(entry{"O/One", "1", "9", "write"})}, // same identity (name case aside), another project: merged
+		{"JKL", prop(entry{"o/one", "2", "9", "write"})}, // same name, other repository_id: its own grant
+		{"MNO", prop(entry{"o/two", "1", "9", "read"})},  // same repository_id, other name: its own grant
+		{"PQR", prop(entry{"o/one", "1", "8", "read"})},  // other owner id: its own grant
 	}}
 	fetch, _ := newFetcher(f)
 	store, stats, err := fetch.Fetch(context.Background())
@@ -274,8 +302,8 @@ func TestFetchMergesPerIdentity(t *testing.T) {
 // only its own project.
 func TestFetchOrderDoesNotDisplace(t *testing.T) {
 	for _, order := range [][]fakeProject{
-		{{"ABC", prop("o/one", "1", "9", "write")}, {"DEF", prop("o/one", "2", "9", "write")}},
-		{{"DEF", prop("o/one", "2", "9", "write")}, {"ABC", prop("o/one", "1", "9", "write")}},
+		{{"ABC", prop(entry{"o/one", "1", "9", "write"})}, {"DEF", prop(entry{"o/one", "2", "9", "write"})}},
+		{{"DEF", prop(entry{"o/one", "2", "9", "write"})}, {"ABC", prop(entry{"o/one", "1", "9", "write"})}},
 	} {
 		fetch, _ := newFetcher(&fakeJira{projects: order})
 		store, _, err := fetch.Fetch(context.Background())
@@ -286,6 +314,118 @@ func TestFetchOrderDoesNotDisplace(t *testing.T) {
 		if a == nil || d == nil || !a.CanWrite("ABC") || a.HasProject("DEF") || !d.CanWrite("DEF") || d.HasProject("ABC") {
 			t.Fatalf("order %v: %+v / %+v", order, a, d)
 		}
+	}
+}
+
+// TestFetchMapGrantsSeveralRepositories: one property may grant its
+// carrying project to several repositories, each at its own level, and
+// another project's property may grant one of them again.
+func TestFetchMapGrantsSeveralRepositories(t *testing.T) {
+	f := &fakeJira{projects: []fakeProject{
+		{"ABC", prop(
+			entry{"o/one", "1", "9", "read"},
+			entry{"o/two", "2", "9", "write"},
+		)},
+		{"DEF", prop(entry{"o/one", "1", "9", "write"})},
+	}}
+	fetch, _ := newFetcher(f)
+	store, stats, err := fetch.Fetch(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.Projects != 2 || stats.Grants != 2 || stats.Skipped != 0 {
+		t.Fatalf("stats = %+v", stats)
+	}
+	one := store.Lookup("o/one", "1", "9")
+	if one == nil || !one.HasProject("ABC") || !one.CanWrite("DEF") || one.CanWrite("ABC") || len(one.ProjectSet()) != 2 {
+		t.Fatalf("o/one = %+v", one)
+	}
+	two := store.Lookup("o/two", "2", "9")
+	if two == nil || !two.CanWrite("ABC") || len(two.ProjectSet()) != 1 {
+		t.Fatalf("o/two = %+v", two)
+	}
+}
+
+// TestMalformedEntrySkipsOnlyItself: a malformed entry denies only that
+// entry; the property's other entries still grant, and only the
+// malformed entry is counted and logged.
+func TestMalformedEntrySkipsOnlyItself(t *testing.T) {
+	f := &fakeJira{projects: []fakeProject{
+		{"ABC", `{"o/good":{"level":"read","repository_id":"1","repository_owner_id":"9"},` +
+			`"o/bad":{"level":"admin","repository_id":"2","repository_owner_id":"9"},` +
+			`"o/r":{"level":"read"}}`},
+		{"DEF", prop(entry{"o/other", "3", "8", "read"})},
+	}}
+	fetch, logBuf := newFetcher(f)
+	store, stats, err := fetch.Fetch(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.Skipped != 2 || stats.Grants != 2 {
+		t.Fatalf("stats = %+v", stats)
+	}
+	if g := store.Lookup("o/good", "1", "9"); g == nil || !g.HasProject("ABC") {
+		t.Fatalf("the good entry was held back by a bad one: %+v", g)
+	}
+	if store.Lookup("o/bad", "2", "9") != nil || store.Lookup("o/r", "", "9") != nil {
+		t.Fatalf("a malformed entry granted: %+v", store)
+	}
+	if g := store.Lookup("o/other", "3", "8"); g == nil || !g.HasProject("DEF") {
+		t.Fatalf("another project's grant was held back: %+v", g)
+	}
+	logs := logBuf.String()
+	if strings.Count(logs, "grants_skip") != 2 || strings.Count(logs, "project ABC:") != 2 {
+		t.Fatalf("skip logs: %s", logs)
+	}
+	if strings.Contains(logs, "o/good") || strings.Contains(logs, "o/bad") || strings.Contains(logs, "o/r") {
+		t.Fatalf("skip log quotes a property value: %s", logs)
+	}
+}
+
+// TestEmptyMapGrantsNothing: a property holding an empty map grants
+// nothing and is not a skip, like a missing property.
+func TestEmptyMapGrantsNothing(t *testing.T) {
+	f := &fakeJira{projects: []fakeProject{
+		{"ABC", `{}`},
+		{"DEF", prop(entry{"o/one", "1", "9", "read"})},
+	}}
+	fetch, logBuf := newFetcher(f)
+	store, stats, err := fetch.Fetch(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.Grants != 1 || stats.Skipped != 0 {
+		t.Fatalf("stats = %+v", stats)
+	}
+	if store.Lookup("o/one", "1", "9") == nil || !store.Lookup("o/one", "1", "9").HasProject("DEF") {
+		t.Fatalf("table = %+v", store)
+	}
+	if logs := logBuf.String(); strings.Contains(logs, "grants_skip") {
+		t.Fatalf("an empty map was logged as a skip: %s", logs)
+	}
+}
+
+// TestOldFormatPropertyFailsClosed: a property in the previous
+// single-grant shape (repository, repository_id, repository_owner_id,
+// level as top-level keys) is not a grant map; each of its four fields
+// is a malformed entry, so the property grants nothing.
+func TestOldFormatPropertyFailsClosed(t *testing.T) {
+	f := &fakeJira{projects: []fakeProject{
+		{"ABC", `{"repository":"o/old","repository_id":"1","repository_owner_id":"9","level":"read"}`},
+	}}
+	fetch, logBuf := newFetcher(f)
+	store, stats, err := fetch.Fetch(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.Grants != 0 || stats.Skipped != 4 {
+		t.Fatalf("stats = %+v", stats)
+	}
+	if store.Lookup("o/old", "1", "9") != nil || store.Lookup("repository", "o/old", "9") != nil {
+		t.Fatalf("an old-format property granted: %+v", store)
+	}
+	if logs := logBuf.String(); strings.Count(logs, "grants_skip") != 4 {
+		t.Fatalf("skip logs: %s", logs)
 	}
 }
 
@@ -302,7 +442,7 @@ func TestFetchErrors(t *testing.T) {
 		"bad page":   {func(f *fakeJira) { f.body = `not json` }, ErrFetchBadPage},
 		"endless": {func(f *fakeJira) {
 			f.loop = true
-			f.projects = []fakeProject{{"ABC", prop("o/one", "1", "9", "read")}}
+			f.projects = []fakeProject{{"ABC", prop(entry{"o/one", "1", "9", "read"})}}
 		}, ErrFetchBadPage},
 	} {
 		f := &fakeJira{}
@@ -342,7 +482,7 @@ func waitFor(t *testing.T, cond func() bool) {
 func TestManagerServesAndRefreshes(t *testing.T) {
 	var buf bytes.Buffer
 	log := audit.New(&buf)
-	f := &fakeJira{projects: []fakeProject{{"ABC", prop("o/one", "1", "9", "read")}}}
+	f := &fakeJira{projects: []fakeProject{{"ABC", prop(entry{"o/one", "1", "9", "read"})}}}
 	fetch := NewFetcher(f, cloudID, "fullsend.gateway.grant", log)
 	m := NewManager(fetch, 10*time.Millisecond, log)
 	if err := m.Start(context.Background()); err != nil {
@@ -370,7 +510,7 @@ func TestManagerServesAndRefreshes(t *testing.T) {
 	// Once Jira answers again, the next refresh picks the change up.
 	f.mu.Lock()
 	f.fail = nil
-	f.projects = []fakeProject{{"DEF", prop("o/one", "1", "9", "write")}}
+	f.projects = []fakeProject{{"DEF", prop(entry{"o/one", "1", "9", "write"})}}
 	f.mu.Unlock()
 	waitFor(t, func() bool { g := lookup(t, m, "o/one", "1", "9"); return g != nil && g.CanWrite("DEF") })
 	if g := lookup(t, m, "o/one", "1", "9"); g == nil || !g.CanWrite("DEF") || g.HasProject("ABC") {
@@ -394,14 +534,14 @@ func TestManagerServesAndRefreshes(t *testing.T) {
 func TestManagerMissNeverFetches(t *testing.T) {
 	var buf bytes.Buffer
 	log := audit.New(&buf)
-	f := &fakeJira{projects: []fakeProject{{"ABC", prop("o/one", "1", "9", "read")}}}
+	f := &fakeJira{projects: []fakeProject{{"ABC", prop(entry{"o/one", "1", "9", "read"})}}}
 	m := NewManager(NewFetcher(f, cloudID, "fullsend.gateway.grant", log), time.Hour, log)
 	if err := m.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	defer m.Stop()
 	f.mu.Lock()
-	f.projects = []fakeProject{{"ABC", prop("o/new", "2", "9", "write")}}
+	f.projects = []fakeProject{{"ABC", prop(entry{"o/new", "2", "9", "write"})}}
 	f.mu.Unlock()
 	if g := lookup(t, m, "o/new", "2", "9"); g != nil {
 		t.Fatalf("a miss was answered from Jira: %+v", g)
@@ -423,7 +563,7 @@ func TestManagerMissNeverFetches(t *testing.T) {
 func TestManagerConcurrentMissesFetchNothing(t *testing.T) {
 	log := audit.New(io.Discard)
 	// slow would hold every miss for 100 ms per page if a miss fetched.
-	slow := &slowJira{fakeJira: fakeJira{projects: []fakeProject{{"ABC", prop("o/one", "1", "9", "read")}}}, delay: 100 * time.Millisecond}
+	slow := &slowJira{fakeJira: fakeJira{projects: []fakeProject{{"ABC", prop(entry{"o/one", "1", "9", "read"})}}}, delay: 100 * time.Millisecond}
 	m := NewManager(NewFetcher(slow, cloudID, "fullsend.gateway.grant", log), time.Hour, log)
 	if err := m.Start(context.Background()); err != nil {
 		t.Fatal(err)
@@ -506,7 +646,7 @@ func TestMaxAge(t *testing.T) {
 func TestManagerStaleRefuses(t *testing.T) {
 	var buf bytes.Buffer
 	log := audit.New(&buf)
-	f := &fakeJira{projects: []fakeProject{{"ABC", prop("o/one", "1", "9", "read")}}}
+	f := &fakeJira{projects: []fakeProject{{"ABC", prop(entry{"o/one", "1", "9", "read"})}}}
 	clk := &clock{now: time.Unix(1_800_000_000, 0)}
 	m := NewManager(NewFetcher(f, cloudID, "fullsend.gateway.grant", log), 10*time.Minute, log).WithClock(clk.Now)
 	if err := m.Start(context.Background()); err != nil {
@@ -558,7 +698,7 @@ func TestManagerStaleRefuses(t *testing.T) {
 func TestManagerStaleNoticedByRefresh(t *testing.T) {
 	var buf bytes.Buffer
 	log := audit.New(&buf)
-	f := &fakeJira{projects: []fakeProject{{"ABC", prop("o/one", "1", "9", "read")}}}
+	f := &fakeJira{projects: []fakeProject{{"ABC", prop(entry{"o/one", "1", "9", "read"})}}}
 	clk := &clock{now: time.Unix(1_800_000_000, 0)}
 	m := NewManager(NewFetcher(f, cloudID, "fullsend.gateway.grant", log), time.Minute, log).WithClock(clk.Now)
 	if err := m.Start(context.Background()); err != nil {
@@ -580,7 +720,7 @@ func TestManagerStaleNoticedByRefresh(t *testing.T) {
 func TestManagerEmptiedFetchWarns(t *testing.T) {
 	var buf bytes.Buffer
 	log := audit.New(&buf)
-	f := &fakeJira{projects: []fakeProject{{"ABC", prop("o/one", "1", "9", "read")}}}
+	f := &fakeJira{projects: []fakeProject{{"ABC", prop(entry{"o/one", "1", "9", "read"})}}}
 	m := NewManager(NewFetcher(f, cloudID, "fullsend.gateway.grant", log), time.Hour, log)
 	if err := m.Start(context.Background()); err != nil {
 		t.Fatal(err)
@@ -611,11 +751,11 @@ func TestManagerEmptiedFetchWarns(t *testing.T) {
 func TestSkipLogNeverQuotesAProperty(t *testing.T) {
 	const marker = "PLANTEDMARKER"
 	f := &fakeJira{projects: []fakeProject{
-		{"ABC", prop("o/"+marker+" x", "1", "9", "read")},
-		{"BCD", prop("o/r", "1"+marker, "9", "read")},
-		{"CDE", prop("o/r", "1", marker, "read")},
-		{"DEF", prop("o/r", "1", "9", marker)},
-		{"EFG", `{"repository":"` + marker + `","x":1}`},
+		{"ABC", prop(entry{"o/" + marker + " x", "1", "9", "read"})}, // bad repository name (map key)
+		{"BCD", prop(entry{"o/r", "1" + marker, "9", "read"})},       // bad repository_id
+		{"CDE", prop(entry{"o/r", "1", marker, "read"})},             // bad repository_owner_id
+		{"DEF", prop(entry{"o/r", "1", "9", marker})},                // bad level
+		{"EFG", `{"` + marker + `":1}`},                              // entry value not an object
 	}}
 	fetch, logBuf := newFetcher(f)
 	_, stats, err := fetch.Fetch(context.Background())
@@ -640,10 +780,10 @@ func TestSkipLogNeverQuotesAProperty(t *testing.T) {
 // 32,768-character cap skips its project with a fixed reason; the rest
 // of the page still loads.
 func TestOversizedPropertySkipsItsProject(t *testing.T) {
-	big := `{"repository":"o/big","repository_id":"2","repository_owner_id":"9","level":"read","pad":"` +
-		strings.Repeat("x", maxPropertyBytes) + `"}`
+	big := `{"o/big":{"level":"read","repository_id":"2","repository_owner_id":"9","pad":"` +
+		strings.Repeat("x", maxPropertyBytes) + `"}}`
 	f := &fakeJira{projects: []fakeProject{
-		{"ABC", prop("o/one", "1", "9", "read")},
+		{"ABC", prop(entry{"o/one", "1", "9", "read"})},
 		{"BIG", big},
 	}}
 	fetch, logBuf := newFetcher(f)
@@ -667,7 +807,7 @@ func TestOversizedPropertySkipsItsProject(t *testing.T) {
 // came first keeps the refresh loop from starting.
 func TestManagerStopRacesStart(t *testing.T) {
 	log := audit.New(io.Discard)
-	slow := &slowJira{fakeJira: fakeJira{projects: []fakeProject{{"ABC", prop("o/one", "1", "9", "read")}}}, delay: 20 * time.Millisecond}
+	slow := &slowJira{fakeJira: fakeJira{projects: []fakeProject{{"ABC", prop(entry{"o/one", "1", "9", "read"})}}}, delay: 20 * time.Millisecond}
 	m := NewManager(NewFetcher(slow, cloudID, "fullsend.gateway.grant", log), 10*time.Millisecond, log)
 	m.Stop() // before Start
 	done := make(chan struct{})
@@ -689,7 +829,7 @@ func TestManagerStopRacesStart(t *testing.T) {
 // last successful fetch gives a negative age, which is stale, not fresh.
 func TestManagerClockBackwardsIsStale(t *testing.T) {
 	log := audit.New(io.Discard)
-	f := &fakeJira{projects: []fakeProject{{"ABC", prop("o/one", "1", "9", "read")}}}
+	f := &fakeJira{projects: []fakeProject{{"ABC", prop(entry{"o/one", "1", "9", "read"})}}}
 	clk := &clock{now: time.Unix(1_800_000_000, 0)}
 	m := NewManager(NewFetcher(f, cloudID, "fullsend.gateway.grant", log), 10*time.Minute, log).WithClock(clk.Now)
 	if g, err := m.Lookup("o/one", "1", "9"); g != nil || !errors.Is(err, ErrStale) {
@@ -730,7 +870,7 @@ func (h *hangingJira) Do(ctx context.Context, write bool, method, path, rawQuery
 // once instead of waiting out the fetch timeout.
 func TestManagerStopCancelsRefresh(t *testing.T) {
 	log := audit.New(io.Discard)
-	h := &hangingJira{fakeJira: fakeJira{projects: []fakeProject{{"ABC", prop("o/one", "1", "9", "read")}}}, blocked: make(chan struct{})}
+	h := &hangingJira{fakeJira: fakeJira{projects: []fakeProject{{"ABC", prop(entry{"o/one", "1", "9", "read"})}}}, blocked: make(chan struct{})}
 	m := NewManager(NewFetcher(h, cloudID, "fullsend.gateway.grant", log), 10*time.Millisecond, log)
 	if err := m.Start(context.Background()); err != nil {
 		t.Fatal(err)
