@@ -63,9 +63,9 @@ tracker:
 - **`grants_refresh_seconds` 0 is refused** in dynamic mode rather than meaning "never refresh".
   With no refresh the table could only go stale (and refuse) or keep revoked grants forever.
   Neither is a useful setting.
-- **The property grants only its carrying project.** A property value names a repository and a
-  level. The project comes from where the property lives, so a project admin can never widen
-  access to a project they do not own.
+- **The property grants only its carrying project.** A property value is a map from repository
+  name to that repository's ids and level. The project comes from where the property lives, so a
+  project admin can never widen access to a project they do not own.
 - **Ids are self-enforcing.** The caller's token must match `repository`, `repository_id` and
   `repository_owner_id`, so a property with wrong ids is a dead grant, never a wider one. The
   deploy-time `render.py --verify-ids` GitHub check is only for hand-written static files.
@@ -79,9 +79,11 @@ tracker:
   visibility is the same either way, and the write client is used only for write routes. A static
   table with no writable project needs no write client. Dynamic mode always does, because a
   project admin can grant write at any time.
-- **A malformed property skips its project, not the fetch.** The security effect equals failing
-  the whole fetch (that project loses its grant) without denying everyone else's refresh. The skip
-  is logged as `grants_skip`.
+- **A malformed entry skips only itself.** A property is a map of grant entries, each validated
+  on its own, so one entry's misconfiguration denies only that entry; the property's other
+  entries still load. A property that is not a strict JSON map skips its whole project. Either
+  way the security effect equals failing the whole fetch (nothing malformed is granted) without
+  denying everyone else's refresh, and the skip is logged as `grants_skip`.
 - **Narrow JQL, no rewriting.** Wrapping a query as `project in (...) AND (...)` by concatenation is
   unsafe: `status = Open) OR (project = OTHER` escapes it. Rewriting would also change what the
   user wrote.

@@ -289,8 +289,9 @@ func newEnv(t *testing.T) *env {
 func newDynamicEnv(t *testing.T) *env {
 	t.Helper()
 	return newDynamicEnvWith(t, map[string]string{
-		"ABC": `{"repository":"org/dyn","repository_id":"400","repository_owner_id":"900","level":"read"}`,
-		"DEF": `{"repository":"org/dyn2","repository_id":"500","repository_owner_id":"900","level":"write"}`,
+		"ABC": `{"org/dyn":{"level":"read","repository_id":"400","repository_owner_id":"900"},
+		         "org/mix":{"level":"write","repository_id":"300","repository_owner_id":"900"}}`,
+		"DEF": `{"org/dyn2":{"level":"write","repository_id":"500","repository_owner_id":"900"}}`,
 	}, nil)
 }
 
@@ -666,7 +667,15 @@ func TestDynamicGrantsSource(t *testing.T) {
 	if w := e.do(t, "GET", base+"/myself", e.token(t, "org/dyn2"), "", nil); w.Code != 200 {
 		t.Fatalf("org/dyn2: %d %s", w.Code, w.Body)
 	}
+	// org/mix is the second entry of ABC's property, at its own level.
+	if w := e.do(t, "GET", base+"/issue/ABC-1", e.token(t, "org/mix"), "", nil); w.Code != 200 {
+		t.Fatalf("org/mix on ABC: %d %s", w.Code, w.Body)
+	}
+	if w := e.do(t, "POST", base+"/issue/ABC-1/comment", e.token(t, "org/mix"), `{"body":{}}`, nil); w.Code != 200 {
+		t.Fatalf("org/mix write on ABC: %d %s", w.Code, w.Body)
+	}
 	wantError(t, "project without a grant for the repo", e.do(t, "GET", base+"/issue/DEF-1", e.token(t, "org/dyn"), "", nil), apierr.NotGranted)
+	wantError(t, "second entry on another project", e.do(t, "GET", base+"/issue/DEF-1", e.token(t, "org/mix"), "", nil), apierr.NotGranted)
 	wantError(t, "read level on a write route", e.do(t, "POST", base+"/issue/ABC-1/comment", e.token(t, "org/dyn"), `{"body":{}}`, nil), apierr.NotGranted)
 	wantError(t, "repository with no property", e.do(t, "GET", base+"/myself", e.token(t, "org/none"), "", nil), apierr.NotGranted)
 	// The startup fetch walked the search once; lookup misses above
@@ -686,7 +695,7 @@ func TestDynamicGrantsSource(t *testing.T) {
 	if fetchLine == "" || strings.Contains(fetchLine, "org/dyn") || strings.Contains(fetchLine, `"400"`) {
 		t.Fatalf("grants_fetch log: %q", fetchLine)
 	}
-	if !strings.Contains(fetchLine, `"trigger":"startup"`) || !strings.Contains(fetchLine, `"grants":2`) {
+	if !strings.Contains(fetchLine, `"trigger":"startup"`) || !strings.Contains(fetchLine, `"grants":3`) {
 		t.Fatalf("grants_fetch log: %q", fetchLine)
 	}
 }
@@ -697,9 +706,9 @@ func TestDynamicGrantsSource(t *testing.T) {
 // names its exact identity.
 func TestDynamicIdentityIsTheTriple(t *testing.T) {
 	e := newDynamicEnvWith(t, map[string]string{
-		"ABC":   `{"repository":"org/dyn","repository_id":"400","repository_owner_id":"900","level":"read"}`,
-		"DEF":   `{"repository":"org/dyn","repository_id":"401","repository_owner_id":"900","level":"read"}`,
-		"OTHER": `{"repository":"org/renamed","repository_id":"400","repository_owner_id":"900","level":"read"}`,
+		"ABC":   `{"org/dyn":{"level":"read","repository_id":"400","repository_owner_id":"900"}}`,
+		"DEF":   `{"org/dyn":{"level":"read","repository_id":"401","repository_owner_id":"900"}}`,
+		"OTHER": `{"org/renamed":{"level":"read","repository_id":"400","repository_owner_id":"900"}}`,
 	}, nil)
 	e.up.issues["OTHER-1"] = issue{"40001", "OTHER-1", "OTHER"}
 	tok := func(repo, id string) string { return e.iss.Sign(t, e.iss.Claims(aud, repo, id, "900")) }
@@ -735,7 +744,7 @@ func TestDynamicStaleTableIs503(t *testing.T) {
 	now := time.Now()
 	clock := func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
 	e := newDynamicEnvWith(t, map[string]string{
-		"ABC": `{"repository":"org/dyn","repository_id":"400","repository_owner_id":"900","level":"read"}`,
+		"ABC": `{"org/dyn":{"level":"read","repository_id":"400","repository_owner_id":"900"}}`,
 	}, clock)
 	if w := e.do(t, "GET", base+"/myself", e.token(t, "org/dyn"), "", nil); w.Code != 200 {
 		t.Fatalf("fresh table: %d %s", w.Code, w.Body)
@@ -1172,7 +1181,7 @@ func TestNoRouteWritesProjectProperties(t *testing.T) {
 			for _, m := range []string{"GET", "PUT", "DELETE", "POST"} {
 				body := ""
 				if m == "PUT" || m == "POST" {
-					body = `{"repository":"org/rw","repository_id":"200","repository_owner_id":"900","level":"write"}`
+					body = `{"org/rw":{"level":"write","repository_id":"200","repository_owner_id":"900"}}`
 				}
 				name := repo + " " + m + " " + p
 				wantError(t, name, e.do(t, m, base+p, tok, body, nil), apierr.EndpointNotAllowed)
