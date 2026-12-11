@@ -8,7 +8,7 @@ with [Before you start](#before-you-start), then follow the route your gateway u
 
 | Your gateway config has | Route |
 |---|---|
-| `grants_property_key` set (the deploy default, `fullsend.gateway.grant`) | [Dynamic grants](#dynamic-grants-a-jira-project-property) |
+| `grants_property_key` set (the deploy default, `fullsend.grants`) | [Dynamic grants](#dynamic-grants-a-jira-project-property) |
 | a `grants` array | [Static grants](#static-grants-the-config-file) |
 
 Run `jira-gateway -check -config FILE` on the config to see which: it prints
@@ -43,7 +43,7 @@ never another one, to the repository the property names, at the level it names.
 - `curl`, to call Jira's REST API.
 - The gateway's Jira service account (the user behind its read and write OAuth clients) is a
   member of the project. See [what the service account may do](#what-the-service-account-may-and-may-not-do).
-- The property key your gateway uses. The deploy default is `fullsend.gateway.grant`.
+- The property key your gateway uses. The deploy default is `fullsend.grants`.
 
 ### Steps
 
@@ -73,7 +73,7 @@ never another one, to the repository the property names, at the level it names.
    $ curl -s -u you@example.com:"$JIRA_API_TOKEN" -X PUT \
        -H 'Content-Type: application/json' \
        --data @grant.json \
-       https://example.atlassian.net/rest/api/3/project/ABC/properties/fullsend.gateway.grant
+       https://example.atlassian.net/rest/api/3/project/ABC/properties/fullsend.grants
    ```
 
    Jira answers `201 Created` for a new property and `200 OK` for an update.
@@ -82,14 +82,14 @@ never another one, to the repository the property names, at the level it names.
 
    ```console
    $ curl -s -u you@example.com:"$JIRA_API_TOKEN" \
-       https://example.atlassian.net/rest/api/3/project/ABC/properties/fullsend.gateway.grant
+       https://example.atlassian.net/rest/api/3/project/ABC/properties/fullsend.grants
    ```
 
    Success is the property key and your value. This is the shape Atlassian's API documents, not
    captured output:
 
    ```json
-   {"key": "fullsend.gateway.grant", "value": {"repository": "example-org/example-repo", "repository_id": "123456789", "repository_owner_id": "987654321", "level": "read"}}
+   {"key": "fullsend.grants", "value": {"repository": "example-org/example-repo", "repository_id": "123456789", "repository_owner_id": "987654321", "level": "read"}}
    ```
 
 4. Wait for the next refresh. The gateway fetches properties only on a timer, every

@@ -113,7 +113,7 @@ older Go installed, the `go` command downloads 1.27.4 by itself the first time i
    $ python3 deploy/render.py
    wrote .../deploy/out/config.json
    $ ./jira-gateway -check -config deploy/out/config.json
-   config ok: dynamic grants from property fullsend.gateway.grant on cloud 00000000-0000-0000-0000-000000000000 (refresh 300s), audience fullsend-jira-gateway, issuer https://token.actions.githubusercontent.com
+   config ok: dynamic grants from property fullsend.grants on cloud 00000000-0000-0000-0000-000000000000 (refresh 300s), audience fullsend-jira-gateway, issuer https://token.actions.githubusercontent.com
    ```
 
 Success is every test `ok` and the `config ok:` line. Next, run the gateway on your machine with
@@ -132,7 +132,7 @@ A grant matches a caller only when the token's `repository`, `repository_id` and
 
 | Source | Who writes it | When a change applies |
 |---|---|---|
-| **Dynamic** (deploy default): a Jira project property, `fullsend.gateway.grant`, on each granted project | That project's admin, with Jira's REST API | Within one refresh, 300 s by default |
+| **Dynamic** (deploy default): a Jira project property, `fullsend.grants`, on each granted project | That project's admin, with Jira's REST API | Within one refresh, 300 s by default |
 | **Static**: the `grants` array in the gateway config | The gateway operator | At the next deploy |
 
 A project property grants only the project that carries it. The trust rule: **the repository's

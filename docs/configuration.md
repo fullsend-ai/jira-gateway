@@ -43,7 +43,7 @@ unless the table says otherwise.
 | `preflight_cache_seconds` | 60 | 0 to 300; 0 disables the cache | How long read routes reuse a confirmed issue lookup; see [pre-flight cache](operations.md#pre-flight-cache) |
 | `filter_slots` | 2 | 1 to 16 | How many responses are filtered at once. A caller waits up to 5 s for a slot, then gets `503` |
 | `cloud_id` | none | `[A-Za-z0-9-]`, 1 to 64 characters | The Jira site the dynamic grant fetch walks. Required with `grants_property_key`, refused without it |
-| `grants_property_key` | unset | `[A-Za-z0-9._-]`, 1 to 255 characters | When set, grants come from this Jira project property (dynamic mode). A static `grants` array is then refused. The deploy default is `fullsend.gateway.grant` |
+| `grants_property_key` | unset | `[A-Za-z0-9._-]`, 1 to 255 characters | When set, grants come from this Jira project property (dynamic mode). A static `grants` array is then refused. The deploy default is `fullsend.grants` |
 | `grants_refresh_seconds` | 300 | 60 to 3600 | How often the dynamic table is fetched again. It is the only way a grant change reaches the gateway. Refused without `grants_property_key`; 0 is refused |
 | `grants` | none | array of grant entries | The static grant table. Required without `grants_property_key`. See [grants](grants.md#static-grants-the-config-file) |
 
@@ -93,7 +93,7 @@ assignments.
 | `MAX_RESPONSE_BYTES` | 3145728 | 1 or more, within the memory budget | Written to `max_response_bytes` |
 | `FILTER_SLOTS` | 2 | 1 to 16 | Written to `filter_slots` |
 | `CLOUD_ID` | `00000000-0000-0000-0000-000000000000` (placeholder) | a cloud id, or empty | Written to `cloud_id`. With dynamic grants, `deploy.sh --execute` refuses the placeholder. Must be empty when `GRANTS_PROPERTY_KEY` is empty |
-| `GRANTS_PROPERTY_KEY` | `fullsend.gateway.grant` | a property key, or empty | Written to `grants_property_key`. Empty (together with an empty `CLOUD_ID`) renders the static `--grants` file instead |
+| `GRANTS_PROPERTY_KEY` | `fullsend.grants` | a property key, or empty | Written to `grants_property_key`. Empty (together with an empty `CLOUD_ID`) renders the static `--grants` file instead |
 | `GRANTS_REFRESH_SECONDS` | 300 | 60 to 3600 | Written to `grants_refresh_seconds` in dynamic mode |
 
 Empty `AUD` and secret names are derived from `N` after any override, so a local file that sets

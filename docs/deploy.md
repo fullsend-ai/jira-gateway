@@ -110,7 +110,7 @@ $ deploy/deploy.sh --project my-team-project deploy
 command line overrides P
 # dry run: commands are printed, not run (add --execute to run them)
 # target: service fullsend-jira-gateway in project my-team-project, region us-central1
-#         audience fullsend-jira-gateway, grants dynamic: property fullsend.gateway.grant on cloud 00000000-0000-0000-0000-000000000000
+#         audience fullsend-jira-gateway, grants dynamic: property fullsend.grants on cloud 00000000-0000-0000-0000-000000000000
 # before you add --execute, check:
 #   - my-team-project is the project you mean. This step deploys service fullsend-jira-gateway there; running instances are billed.
 #   - The service is reachable from the internet. The gateway checks every caller's CI token itself; Cloud Run's own access check is off.
@@ -202,12 +202,12 @@ own values. `...` replaces your clone's path, and long lines are cut.
    command line overrides P
    # dry run: commands are printed, not run (add --execute to run them)
    # target: service fullsend-jira-gateway in project my-team-project, region us-central1
-   #         audience fullsend-jira-gateway, grants dynamic: property fullsend.gateway.grant on cloud 00000000-0000-0000-0000-000000000000
+   #         audience fullsend-jira-gateway, grants dynamic: property fullsend.grants on cloud 00000000-0000-0000-0000-000000000000
    # before you add --execute, check:
    #   - This step changes nothing in GCP: it renders and checks deploy/out/config.json.
    command line overrides P
    wrote .../deploy/out/config.json
-   config ok: dynamic grants from property fullsend.gateway.grant on cloud 00000000-0000-0000-0000-000000000000 (refresh 300s), audience fullsend-jira-gateway, issuer https://token.actions.githubusercontent.com
+   config ok: dynamic grants from property fullsend.grants on cloud 00000000-0000-0000-0000-000000000000 (refresh 300s), audience fullsend-jira-gateway, issuer https://token.actions.githubusercontent.com
    ```
 
    Success is the `config ok:` line with your cloud id. The script reads the settings more than
@@ -259,7 +259,7 @@ own values. `...` replaces your clone's path, and long lines are cut.
    $ deploy/deploy.sh --project my-team-project secrets
    ...
    wrote .../deploy/out/config.json
-   config ok: dynamic grants from property fullsend.gateway.grant on cloud 00000000-0000-0000-0000-000000000000 (refresh 300s), audience fullsend-jira-gateway, issuer https://token.actions.githubusercontent.com
+   config ok: dynamic grants from property fullsend.grants on cloud 00000000-0000-0000-0000-000000000000 (refresh 300s), audience fullsend-jira-gateway, issuer https://token.actions.githubusercontent.com
    + gcloud secrets create fullsend-jira-gateway-grants --project my-team-project --replication-policy automatic --labels purpose=fullsend-jira-gateway
    ...
    + gcloud secrets versions add fullsend-jira-gateway-grants --project my-team-project --data-file=./deploy/out/config.json
@@ -388,7 +388,7 @@ Run one gateway per environment, each from its own local file. The steps are the
    prod.local.env overrides P
    # dry run: commands are printed, not run (add --execute to run them)
    # target: service jira-gw-prod in project my-team-prod-gw, region us-central1
-   #         audience jira-gw-prod, grants dynamic: property fullsend.gateway.grant on cloud 11111111-2222-3333-4444-555555555555
+   #         audience jira-gw-prod, grants dynamic: property fullsend.grants on cloud 11111111-2222-3333-4444-555555555555
    # before you add --execute, check:
    #   - my-team-prod-gw is the project you mean. This step creates the service account jira-gw-prod@my-team-prod-gw.iam.gserviceaccount.com if it is missing.
    + gcloud iam service-accounts create jira-gw-prod --project my-team-prod-gw --display-name Jira\ gateway\ \(jira-gw-prod\) --description purpose=jira-gw-prod

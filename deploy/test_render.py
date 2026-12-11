@@ -25,9 +25,7 @@ class RenderTest(unittest.TestCase):
         self.addCleanup(patcher.stop)
         # These tests render the static grants file by default; the dynamic
         # tests switch the property key back on.
-        self.set_env(
-            "GRANTS_PROPERTY_KEY=fullsend.gateway.grant", "GRANTS_PROPERTY_KEY="
-        )
+        self.set_env("GRANTS_PROPERTY_KEY=fullsend.grants", "GRANTS_PROPERTY_KEY=")
         self.set_env("CLOUD_ID=00000000-0000-0000-0000-000000000000", "CLOUD_ID=")
         self.grants = self.dir / "grants.example.json"
 
