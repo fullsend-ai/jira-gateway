@@ -20,7 +20,7 @@ has a random `instance` id.
 | `request` | INFO (allowed) or WARNING (denied) | Every call except `/healthz` | `repository`, `run_id`, `method`, `path`, `decision`, `reason`, `code`, `preflight_calls`, `upstream_status`, `status`, `latency_ms`, `jql_sha256` |
 | `token_fetch` | INFO, or ERROR unless `ok` | The gateway fetched an Atlassian token | `client` (`read` or `write`), `outcome`, `token_endpoint_status` |
 | `grants_fetch` | INFO, or WARNING unless `ok` or when `emptied` | Each dynamic grant fetch | `trigger` (`startup` or `refresh`), `outcome`, `projects`, `grants`, `skipped`, `emptied` |
-| `grants_skip` | WARNING | A project's grant property is malformed | `detail`: the project key and a fixed reason, never the value |
+| `grants_skip` | WARNING | A grant entry, or a whole property, is malformed | `detail`: the project key and a fixed reason, never the value |
 | `grants_stale` | ERROR | The dynamic table passed its maximum age (logged once per stale period) | `detail` |
 
 Example lines:
@@ -109,7 +109,7 @@ a `preflight_calls` count.
 
 - **Project admins mint grants.** With dynamic grants, anyone who can **Administer Projects** on a
   project in the site can grant a repository access to that project. That is the design: the
-  property only ever names a repository, never another project, and the caller still needs a
+  property only ever names repositories, never another project, and the caller still needs a
   matching GitHub OIDC token. The Jira service account's project access is the backstop: one account
   covers the union of all grants, so give it only the projects that should be reachable.
 - **Grant changes lag at most a refresh.** A new or removed property is picked up within
@@ -171,7 +171,7 @@ a `preflight_calls` count.
 | `grants_fetch` with `"emptied":true`, then `not_granted` on every call | A successful fetch found no grant at all, so the gateway installed an empty table | Check the read client's project access and that the properties use the gateway's property key. Grants come back at the next fetch that finds them |
 | `503` with `"error":"grants unavailable"`, `grants_stale` event | Refreshes failed for 3 intervals; the table is too old to trust, or the instance had no CPU between requests so the timer never ran | Fix what the `grants_fetch` warnings say. Calls work again after the next successful fetch |
 | Startup exits with `grants fetch from cloud ...` | The startup fetch failed: Jira unreachable, the read client refused, or the walk broke | Check the read client's secret mounts and the site |
-| `grants_skip` warnings | A project's property is malformed | Fix the value (`GET /rest/api/3/project/{projectKey}/properties/{propertyKey}` shows it); only that project's grant is held back |
+| `grants_skip` warnings | A grant entry, or a whole property, is malformed | Fix the value (`GET /rest/api/3/project/{projectKey}/properties/{propertyKey}` shows it); only the malformed entry's grant is held back |
 
 ## For maintainers: before a release
 

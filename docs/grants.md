@@ -33,7 +33,7 @@ strings, for example `"123456789"`.
 
 The gateway builds its table from the site's **project entity properties**: small JSON values
 stored on a Jira project. Every project that carries the property grants **that project**, and
-never another one, to the repository the property names, at the level it names.
+never another one, to each repository the property names, at the level its entry names.
 
 ### Prerequisites
 
@@ -47,20 +47,22 @@ never another one, to the repository the property names, at the level it names.
 
 ### Steps
 
-1. Write the property value to a file, `grant.json`. It must hold exactly these four keys, shown
-   with example values:
+1. Write the property value to a file, `grant.json`. It is a map from repository to that
+   repository's grant, so one property can grant several repositories on the project. Each entry
+   holds exactly these three keys, shown with example values:
 
    ```json
    {
-     "repository": "example-org/example-repo",
-     "repository_id": "123456789",
-     "repository_owner_id": "987654321",
-     "level": "read"
+     "example-org/example-repo": { "level": "read", "repository_id": "123456789", "repository_owner_id": "987654321" },
+     "example-org/other-repo": { "level": "write", "repository_id": "555555555", "repository_owner_id": "987654321" }
    }
    ```
 
-   The gateway parses it strictly. It refuses duplicate keys, including keys that differ only in
-   ASCII case, and values over 32,768 bytes (Jira's own cap). `level` is `read` or `write`.
+   The map key is the repository's full name, `owner/name`. The gateway parses the value
+   strictly. It refuses duplicate keys, including keys that differ only in ASCII case (so a
+   repository appears at most once per property), values over 32,768 bytes (Jira's own cap), and
+   an entry with any key other than the three above. `level` is `read` or `write`. An empty map
+   grants nothing.
 
 2. Set it on project `ABC` with Jira's REST API,
    `PUT /rest/api/3/project/{projectKey}/properties/{propertyKey}`. First read your API token into
@@ -89,7 +91,7 @@ never another one, to the repository the property names, at the level it names.
    captured output:
 
    ```json
-   {"key": "fullsend.gateway.grant", "value": {"repository": "example-org/example-repo", "repository_id": "123456789", "repository_owner_id": "987654321", "level": "read"}}
+   {"key": "fullsend.gateway.grant", "value": {"example-org/example-repo": {"level": "read", "repository_id": "123456789", "repository_owner_id": "987654321"}}}
    ```
 
 4. Wait for the next refresh. The gateway fetches properties only on a timer, every
@@ -107,8 +109,9 @@ To remove a grant, delete the property
 - Several projects may grant the same repository identity: the entries merge, per project and
   level. Properties that name different identities never merge and never displace each other,
   even when they share a name or an id.
-- A malformed property skips its project with a `grants_skip` warning. The rest of the table is
-  still served.
+- A malformed entry skips only that entry with a `grants_skip` warning; the property's other
+  entries still load. A property that is not a strict JSON map (or is over the size cap) skips
+  its whole project. Either way, the rest of the table is still served.
 - **Startup fails closed.** If the first fetch fails, the process exits, exactly as it does when
   the OIDC discovery fetch fails.
 - **A refresh failure keeps the last good table** and logs a `grants_fetch` warning.
@@ -178,7 +181,8 @@ A static grant changes only with a new deploy of the config secret.
 ## Check that it worked
 
 1. **The gateway saw the grant.** In dynamic mode, find the next `grants_fetch` log line after
-   your change. `grants` counts repository identities and `skipped` counts malformed properties:
+   your change. `grants` counts repository identities and `skipped` counts malformed grant
+   entries:
 
    ```json
    {"severity":"INFO","message":"grants_fetch","time":"...","instance":"a60f03cdbb6e6427","trigger":"refresh","outcome":"ok","projects":12,"grants":3,"skipped":0}
@@ -235,11 +239,12 @@ A static grant changes only with a new deploy of the config secret.
 
 | Error code or event | Cause | Fix |
 |---|---|---|
-| `"code":"not_granted"` on every call | No grant matches the token's repository and both ids, or the path's cloud id differs | Check the property's `repository`, `repository_id`, `repository_owner_id`, and the gateway's `cloud_id`. Look for a `grants_skip` event |
+| `"code":"not_granted"` on every call | No grant matches the token's repository and both ids, or the path's cloud id differs | Check the property's entry for the repository: its key and its `repository_id`, `repository_owner_id`, and the gateway's `cloud_id`. Look for a `grants_skip` event |
 | `"code":"not_granted"` on one issue | The issue moved out of a granted project, or a write call on a project granted `read` | Check the issue's current key and the project's level. The request log line's `reason` says which |
 | `"code":"unauthenticated"` from the check job | The token was requested for another audience, or `TOKEN` is empty because the job lacks `id-token: write` | Set `AUDIENCE` to the gateway's `audience` and add the permission |
-| `grants_skip` with `the property is not a grant value` | The value is not a strict JSON object with exactly four keys | Fix the value, then wait one refresh |
-| `grants_skip` with `the property's repository, ids or level are invalid` | A field has the wrong shape (ids with a leading zero, a level other than read or write) | Fix the field |
+| `grants_skip` with `the property is not a grant map` | The value is not a strict JSON map: not an object, or duplicate keys | Fix the value, then wait one refresh |
+| `grants_skip` with `a grant entry is not a level, repository_id and repository_owner_id object` | An entry holds keys other than exactly those three | Fix the entry |
+| `grants_skip` with `a grant entry's repository, ids or level are invalid` | An entry's key is not `owner/name`, or an id or the level has the wrong shape (ids with a leading zero, a level other than read or write) | Fix the entry |
 | `grants_skip` with `the property value is too large` | Over 32,768 bytes | Shorten it |
 | `grants_skip` with `the project is listed twice at different levels` | Two properties grant one project at two levels to the same identity | Keep one level |
 | `grants_fetch` with `"emptied":true`, then `not_granted` everywhere | A fetch succeeded but found no grant | Check that the service account is in every granted project and that the properties use the gateway's property key |
