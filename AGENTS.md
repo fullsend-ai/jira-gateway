@@ -31,7 +31,7 @@ tests first.
 
 ## Before you commit
 
-Use Go 1.27.4 (`mise install`, or `GOTOOLCHAIN=go1.27.4`). Run:
+Use Go 1.27.5 (`mise install`, or `GOTOOLCHAIN=go1.27.5`). Run:
 
 ```console
 make check        # golangci-lint, go vet, go mod tidy check, all tests

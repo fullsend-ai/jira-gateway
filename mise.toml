@@ -4,4 +4,4 @@
 # go.mod sets the minimum Go version; this is the toolchain the Containerfile
 # build stage also uses.
 [tools]
-go = "1.27.4"
+go = "1.27.5"

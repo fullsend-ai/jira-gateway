@@ -7,7 +7,7 @@ pull request, and the rules for commit messages.
 
 | Tool | Version | Install |
 |---|---|---|
-| Go | 1.27.4 (from `mise.toml`) | `mise install` in the repo, or any Go 1.27.4 |
+| Go | 1.27.5 (from `mise.toml`) | `mise install` in the repo, or any Go 1.27.5 |
 | golangci-lint | v2.15.0 | `go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0` |
 | govulncheck | v1.10.0 | `go install golang.org/x/vuln/cmd/govulncheck@v1.10.0` |
 | pre-commit | 4.7.0 | `pip install pre-commit==4.7.0` |

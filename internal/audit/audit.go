@@ -134,8 +134,8 @@ type grantsLine struct {
 
 // GrantsFetch logs one dynamic grant fetch: what started it (startup or
 // refresh), the outcome, and the counts — how many projects the
-// search listed, how many grants the table holds, and how many project
-// properties were skipped as malformed. emptied marks a successful fetch
+// search listed, how many grants the table holds, and how many grant
+// entries were skipped as malformed. emptied marks a successful fetch
 // that returned no grant while the previous table had some; it is a
 // warning, like a failed fetch. No property value is ever logged.
 func (l *Logger) GrantsFetch(trigger, outcome string, projects, grants, skipped int, emptied bool) {

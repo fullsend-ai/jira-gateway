@@ -58,8 +58,8 @@ key skip it. Details are in the [API reference](docs/api.md#pre-flight).
 This takes about five minutes and needs no Jira account: you build the gateway, run the tests and
 validate the example deploy config. Every command below was run in this repository.
 
-Prerequisites: `git`, `make`, Python 3.12 or later, and Go 1.27.4. `mise.toml` pins that version. With an
-older Go installed, the `go` command downloads 1.27.4 by itself the first time it runs here.
+Prerequisites: `git`, `make`, Python 3.12 or later, and Go 1.27.5. `mise.toml` pins that version. With an
+older Go installed, the `go` command downloads 1.27.5 by itself the first time it runs here.
 
 1. Clone the repository (not run here: these steps were run in an existing checkout):
 
@@ -72,7 +72,7 @@ older Go installed, the `go` command downloads 1.27.4 by itself the first time i
 
    ```console
    $ go version
-   go version go1.27.4 darwin/arm64
+   go version go1.27.5 darwin/arm64
    $ make build
    CGO_ENABLED=0 go build -trimpath -o jira-gateway ./cmd/jira-gateway
    ```
